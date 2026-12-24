@@ -1,0 +1,517 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private user account metadata for saving learning progress across devices.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth user ID matching the document ID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "User email address used only for saving progress."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "User display name from Google Sign-In."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the account profile was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserRoadmap": {
+      "title": "User Roadmap",
+      "description": "A learner's quiz answers, assigned roadmap path, and completed checklist steps.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the roadmap owner."
+        },
+        "pathId": {
+          "type": "string",
+          "enum": ["web", "mobile-react-native", "mobile-kotlin", "mobile-swift"],
+          "description": "Approved fixed roadmap identifier."
+        },
+        "startStepIndex": {
+          "type": "integer",
+          "description": "Index of the recommended starting step in the roadmap."
+        },
+        "completedStepIds": {
+          "type": "array",
+          "description": "List of completed step IDs (bounded to at most 20 items)."
+        },
+        "experience": {
+          "type": "string",
+          "enum": ["none", "html_css", "more"],
+          "description": "Quiz answer: coding experience level."
+        },
+        "goal": {
+          "type": "string",
+          "enum": ["web", "mobile", "both"],
+          "description": "Quiz answer: learning goal."
+        },
+        "motivation": {
+          "type": "string",
+          "enum": ["job", "hobby", "school"],
+          "description": "Quiz answer: reason for learning."
+        },
+        "weeklyTime": {
+          "type": "string",
+          "enum": ["under_3", "3_to_6", "7_to_12", "over_12"],
+          "description": "Quiz answer: weekly time available."
+        },
+        "devicePreference": {
+          "type": "string",
+          "enum": ["iphone", "android", "unsure"],
+          "description": "Quiz answer: device preference."
+        },
+        "mainChallenge": {
+          "type": "string",
+          "enum": ["too_many_choices", "stuck_basics", "switching_when_hard", "unsure_next_step"],
+          "description": "Quiz answer: main learning obstacle."
+        },
+        "stuckCount": {
+          "type": "integer",
+          "description": "Counter of repeated frustration signals to trigger mentor referral."
+        },
+        "selectionReason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600,
+          "description": "Optional explanation saved when an advisor proposal updates the roadmap."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the roadmap was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the roadmap was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "pathId",
+        "startStepIndex",
+        "completedStepIds",
+        "experience",
+        "goal",
+        "motivation",
+        "weeklyTime",
+        "devicePreference",
+        "mainChallenge",
+        "stuckCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "Chat Message",
+      "description": "A single message in the learner's roadmap advisor conversation.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the conversation owner."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant"],
+          "description": "Message author role."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "Plain-text message content."
+        },
+        "responseType": {
+          "type": "string",
+          "enum": ["guidance", "clarify", "encourage", "out_of_scope", "proposal", "flagged_for_human", "user"],
+          "description": "Classification of the message."
+        },
+        "showMentorReferral": {
+          "type": "boolean",
+          "description": "Whether the message displays the human mentor or community referral."
+        },
+        "proposedAction": {
+          "type": "object",
+          "description": "Optional structured roadmap adjustment proposed by the advisor."
+        },
+        "escalationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Optional reference to a persisted EscalationRecord created by flag_for_human."
+        },
+        "actionStatus": {
+          "type": "string",
+          "enum": ["none", "pending", "applied", "dismissed"],
+          "description": "State of any proposed roadmap change."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the message was created."
+        }
+      },
+      "required": [
+        "ownerId",
+        "role",
+        "content",
+        "responseType",
+        "showMentorReferral",
+        "actionStatus",
+        "createdAt"
+      ]
+    },
+    "EscalationRecord": {
+      "title": "Human Escalation Record",
+      "description": "Traceable record created whenever the AI advisor invokes flag_for_human.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the learner whose session triggered the escalation."
+        },
+        "action": {
+          "type": "string",
+          "enum": ["flag_for_human"],
+          "description": "Action name invoked."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "out_of_capabilities",
+            "insufficient_information",
+            "ambiguous_request",
+            "conflicting_information",
+            "requires_human_authorisation",
+            "unsafe_or_high_stakes",
+            "repeated_failure",
+            "unreliable_answer"
+          ],
+          "description": "Structured category for why human intervention was required."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600,
+          "description": "Plain-language explanation of why the assistant could not safely proceed."
+        },
+        "context": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600,
+          "description": "PII-redacted summary of the triggering request or operational state."
+        },
+        "requiredIntervention": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600,
+          "description": "What needs to be clarified, reviewed, or authorised by a human."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending_human_review", "resolved", "dismissed"],
+          "description": "Current lifecycle state of the escalation."
+        },
+        "fingerprint": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Deterministic hash used to prevent duplicate unresolved records."
+        },
+        "triggeredBy": {
+          "type": "string",
+          "enum": ["model", "server_guard"],
+          "description": "Whether the escalation was invoked by the AI decision schema or mandatory server guard."
+        },
+        "notificationSent": {
+          "type": "boolean",
+          "description": "Always false unless a verified external notification mechanism confirms delivery."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the escalation was recorded."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the escalation status was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "action",
+        "category",
+        "reason",
+        "context",
+        "requiredIntervention",
+        "status",
+        "fingerprint",
+        "triggeredBy",
+        "notificationSent",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "Admin Record",
+      "description": "Server-managed allowlist document granting admin inbox access by UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the administrator."
+        }
+      },
+      "required": ["uid"]
+    },
+    "SupportTicket": {
+      "title": "Admin Support Ticket",
+      "description": "Escalated learner thread redirected to the human admin chat when the AI cannot answer safely.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the learner."
+        },
+        "ownerEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Verified email of the learner (visible only to owner and admin)."
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display name of the learner."
+        },
+        "escalationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID of the linked EscalationRecord created by flag_for_human."
+        },
+        "fingerprint": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Deterministic hash preventing duplicate unresolved support tickets."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "out_of_capabilities",
+            "insufficient_information",
+            "ambiguous_request",
+            "conflicting_information",
+            "requires_human_authorisation",
+            "unsafe_or_high_stakes",
+            "repeated_failure",
+            "unreliable_answer"
+          ],
+          "description": "Escalation category."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600,
+          "description": "Why the AI advisor redirected this thread to the admin."
+        },
+        "context": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600,
+          "description": "PII-redacted summary of the triggering question or state."
+        },
+        "requiredIntervention": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600,
+          "description": "What clarification, review, or answer is needed from the admin."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending_admin", "admin_replied", "resolved", "dismissed"],
+          "description": "Lifecycle state of the admin handoff thread."
+        },
+        "hasUnreadAdminReply": {
+          "type": "boolean",
+          "description": "True when the admin has sent a reply the learner has not opened yet."
+        },
+        "notificationSent": {
+          "type": "boolean",
+          "description": "Always false unless a verified external notification service confirms delivery."
+        },
+        "lastMessagePreview": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "Short preview of the most recent message in the thread."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the ticket was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the ticket was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "ownerEmail",
+        "ownerName",
+        "escalationId",
+        "fingerprint",
+        "category",
+        "reason",
+        "context",
+        "requiredIntervention",
+        "status",
+        "hasUnreadAdminReply",
+        "notificationSent",
+        "lastMessagePreview",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SupportMessage": {
+      "title": "Support Thread Message",
+      "description": "An immutable chat message inside an admin-redirected support ticket.",
+      "type": "object",
+      "properties": {
+        "ticketId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent support ticket ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID copied from parent ticket for secure list queries."
+        },
+        "senderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the message author."
+        },
+        "senderRole": {
+          "type": "string",
+          "enum": ["learner", "admin", "system"],
+          "description": "Verified role of the sender (admin strictly enforced by Firestore rules)."
+        },
+        "senderLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display label shown above the message."
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Plain-text message body."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the message was sent."
+        }
+      },
+      "required": [
+        "ticketId",
+        "ownerId",
+        "senderUid",
+        "senderRole",
+        "senderLabel",
+        "content",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles restricted strictly to the owner."
+    },
+    "/users/{userId}/roadmaps/{roadmapId}": {
+      "schema": { "$ref": "#/entities/UserRoadmap" },
+      "description": "Private roadmap state and progress checklist for the authenticated owner."
+    },
+    "/users/{userId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Private chat history between the learner and the roadmap advisor."
+    },
+    "/users/{userId}/escalations/{escalationId}": {
+      "schema": { "$ref": "#/entities/EscalationRecord" },
+      "description": "Persistent human-escalation activity records created when flag_for_human is invoked."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Optional allowlist of admin UIDs (read-only from client)."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Human admin support threads created when the AI redirects an unsafe or unanswerable request."
+    },
+    "/supportTickets/{ticketId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/SupportMessage" },
+      "description": "Live chat messages exchanged between the learner and the verified human admin."
+    }
+  }
+}

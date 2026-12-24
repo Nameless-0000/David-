@@ -1,0 +1,407 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Primitive helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Verified admin RBAC (bootstrapped runtime admin email + optional /admins/{uid} allowlist)
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.email == 'ajiridave642@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function hasValidParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function parentSupportTicket(ticketId) {
+      return getAfter(/databases/$(database)/documents/supportTickets/$(ticketId)).data;
+    }
+
+    // Validation blueprint: UserProfile
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && request.auth.token.email is string && data.email == request.auth.token.email
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: UserRoadmap
+    function isValidRoadmap(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'pathId', 'startStepIndex', 'completedStepIds',
+          'experience', 'goal', 'motivation', 'weeklyTime',
+          'devicePreference', 'mainChallenge', 'stuckCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'pathId', 'startStepIndex', 'completedStepIds',
+          'experience', 'goal', 'motivation', 'weeklyTime',
+          'devicePreference', 'mainChallenge', 'stuckCount', 'selectionReason', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.pathId in ['web', 'mobile-react-native', 'mobile-kotlin', 'mobile-swift']
+        && data.startStepIndex is int && data.startStepIndex >= 0 && data.startStepIndex <= 3
+        && data.completedStepIds is list && data.completedStepIds.size() <= 20
+        && (data.completedStepIds.size() == 0 || (data.completedStepIds[0] is string && data.completedStepIds[0].size() <= 64))
+        && data.experience in ['none', 'html_css', 'more']
+        && data.goal in ['web', 'mobile', 'both']
+        && data.motivation in ['job', 'hobby', 'school']
+        && data.weeklyTime in ['under_3', '3_to_6', '7_to_12', 'over_12']
+        && data.devicePreference in ['iphone', 'android', 'unsure']
+        && data.mainChallenge in ['too_many_choices', 'stuck_basics', 'switching_when_hard', 'unsure_next_step']
+        && data.stuckCount is int && data.stuckCount >= 0 && data.stuckCount <= 100
+        && (!('selectionReason' in data) || (data.selectionReason is string && data.selectionReason.size() >= 1 && data.selectionReason.size() <= 600))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: optional proposedAction map inside ChatMessage
+    function isValidProposedAction(action) {
+      return action is map
+        && action.keys().hasAll(['targetPathId', 'targetStartStepIndex', 'reason'])
+        && action.keys().hasOnly(['targetPathId', 'targetStartStepIndex', 'reason'])
+        && action.targetPathId in ['web', 'mobile-react-native', 'mobile-kotlin', 'mobile-swift']
+        && action.targetStartStepIndex is int && action.targetStartStepIndex >= 0 && action.targetStartStepIndex <= 3
+        && action.reason is string && action.reason.size() >= 1 && action.reason.size() <= 500;
+    }
+
+    // Validation blueprint: ChatMessage
+    function isValidChatMessage(data, userId) {
+      return data.keys().hasAll(['ownerId', 'role', 'content', 'responseType', 'showMentorReferral', 'actionStatus', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'role', 'content', 'responseType', 'showMentorReferral', 'proposedAction', 'escalationId', 'actionStatus', 'createdAt'])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.role in ['user', 'assistant']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 4000
+        && data.responseType in ['guidance', 'clarify', 'encourage', 'out_of_scope', 'proposal', 'flagged_for_human', 'user']
+        && data.showMentorReferral is bool
+        && data.actionStatus in ['none', 'pending', 'applied', 'dismissed']
+        && (!('proposedAction' in data) || isValidProposedAction(data.proposedAction))
+        && (!('escalationId' in data) || isValidId(data.escalationId))
+        && data.createdAt is timestamp;
+    }
+
+    // Validation blueprint: EscalationRecord (created by flag_for_human action)
+    function isValidEscalation(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'action', 'category', 'reason', 'context', 'requiredIntervention',
+          'status', 'fingerprint', 'triggeredBy', 'notificationSent', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'action', 'category', 'reason', 'context', 'requiredIntervention',
+          'status', 'fingerprint', 'triggeredBy', 'notificationSent', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.action == 'flag_for_human'
+        && data.category in [
+          'out_of_capabilities',
+          'insufficient_information',
+          'ambiguous_request',
+          'conflicting_information',
+          'requires_human_authorisation',
+          'unsafe_or_high_stakes',
+          'repeated_failure',
+          'unreliable_answer'
+        ]
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 600
+        && data.context is string && data.context.size() >= 1 && data.context.size() <= 600
+        && data.requiredIntervention is string && data.requiredIntervention.size() >= 1 && data.requiredIntervention.size() <= 600
+        && data.status in ['pending_human_review', 'resolved', 'dismissed']
+        && data.fingerprint is string && data.fingerprint.size() >= 3 && data.fingerprint.size() <= 80 && data.fingerprint.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.triggeredBy in ['model', 'server_guard']
+        && data.notificationSent is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: SupportTicket (admin-redirected live chat thread)
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll([
+          'ownerId', 'ownerEmail', 'ownerName', 'escalationId', 'fingerprint',
+          'category', 'reason', 'context', 'requiredIntervention',
+          'status', 'hasUnreadAdminReply', 'notificationSent', 'lastMessagePreview',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'ownerEmail', 'ownerName', 'escalationId', 'fingerprint',
+          'category', 'reason', 'context', 'requiredIntervention',
+          'status', 'hasUnreadAdminReply', 'notificationSent', 'lastMessagePreview',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 254
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 100
+        && isValidId(data.escalationId)
+        && data.fingerprint is string && data.fingerprint.size() >= 3 && data.fingerprint.size() <= 80 && data.fingerprint.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.category in [
+          'out_of_capabilities',
+          'insufficient_information',
+          'ambiguous_request',
+          'conflicting_information',
+          'requires_human_authorisation',
+          'unsafe_or_high_stakes',
+          'repeated_failure',
+          'unreliable_answer'
+        ]
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 600
+        && data.context is string && data.context.size() >= 1 && data.context.size() <= 600
+        && data.requiredIntervention is string && data.requiredIntervention.size() >= 1 && data.requiredIntervention.size() <= 600
+        && data.status in ['pending_admin', 'admin_replied', 'resolved', 'dismissed']
+        && data.hasUnreadAdminReply is bool
+        && data.notificationSent is bool
+        && data.lastMessagePreview is string && data.lastMessagePreview.size() >= 1 && data.lastMessagePreview.size() <= 240
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation blueprint: SupportMessage inside a SupportTicket
+    function isValidSupportMessage(data, ticketId) {
+      return data.keys().hasAll([
+          'ticketId', 'ownerId', 'senderUid', 'senderRole', 'senderLabel', 'content', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ticketId', 'ownerId', 'senderUid', 'senderRole', 'senderLabel', 'content', 'createdAt'
+        ])
+        && data.ticketId is string && data.ticketId == ticketId
+        && isValidId(data.ownerId)
+        && isValidId(data.senderUid)
+        && data.senderRole in ['learner', 'admin', 'system']
+        && data.senderLabel is string && data.senderLabel.size() >= 1 && data.senderLabel.size() <= 80
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 2000
+        && data.createdAt is timestamp;
+    }
+
+    // Read-only admin allowlist (never writable from client)
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list, write: if false;
+    }
+
+    // Private user profiles (PII strictly isolated to owner)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'updatedAt']);
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+
+      // Learner roadmap & checklist progress
+      match /roadmaps/{roadmapId} {
+        allow get: if isValidId(userId) && isValidId(roadmapId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(roadmapId)
+          && roadmapId == 'current'
+          && isValidRoadmap(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidParentUser(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(roadmapId)
+          && isValidRoadmap(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && hasValidParentUser(userId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['completedStepIds', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['stuckCount', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'pathId', 'startStepIndex', 'completedStepIds',
+              'experience', 'goal', 'motivation', 'weeklyTime',
+              'devicePreference', 'mainChallenge', 'stuckCount', 'selectionReason', 'updatedAt'
+            ])
+          );
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(roadmapId) && hasValidParentUser(userId);
+      }
+
+      // Learner chat history with CodePath Guide agent
+      match /messages/{messageId} {
+        allow get: if isValidId(userId) && isValidId(messageId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(messageId)
+          && isValidChatMessage(incoming(), userId)
+          && incoming().createdAt == request.time
+          && hasValidParentUser(userId);
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(messageId)
+          && isValidChatMessage(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().role == existing().role
+          && incoming().content == existing().content
+          && incoming().responseType == existing().responseType
+          && incoming().showMentorReferral == existing().showMentorReferral
+          && incoming().createdAt == existing().createdAt
+          && existing().actionStatus == 'pending'
+          && hasValidParentUser(userId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['actionStatus'])
+          && incoming().actionStatus in ['applied', 'dismissed'];
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(messageId) && hasValidParentUser(userId);
+      }
+
+      // Traceable human-escalation records created when flag_for_human is invoked
+      match /escalations/{escalationId} {
+        allow get: if isValidId(userId) && isValidId(escalationId) && ((isOwner(userId) && existing().ownerId == request.auth.uid) || isAdmin());
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(escalationId)
+          && isValidEscalation(incoming(), userId)
+          && incoming().status == 'pending_human_review'
+          && incoming().notificationSent == false
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasValidParentUser(userId);
+        allow update: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(escalationId)
+          && isValidEscalation(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().action == existing().action
+          && incoming().category == existing().category
+          && incoming().reason == existing().reason
+          && incoming().context == existing().context
+          && incoming().requiredIntervention == existing().requiredIntervention
+          && incoming().fingerprint == existing().fingerprint
+          && incoming().triggeredBy == existing().triggeredBy
+          && incoming().notificationSent == existing().notificationSent
+          && incoming().createdAt == existing().createdAt
+          && existing().status == 'pending_human_review'
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          && (
+            (isVerifiedOwner(userId) && hasValidParentUser(userId) && incoming().status == 'dismissed')
+            || (isAdmin() && incoming().status == 'resolved')
+          );
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(escalationId) && hasValidParentUser(userId);
+      }
+    }
+
+    // Admin support handoff threads (strictly scoped to ticket owner and verified admin)
+    match /supportTickets/{ticketId} {
+      allow get: if isValidId(ticketId) && (isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidId(ticketId)
+        && isValidSupportTicket(incoming())
+        && isVerifiedOwner(incoming().ownerId)
+        && request.auth.token.email is string && incoming().ownerEmail == request.auth.token.email
+        && incoming().status == 'pending_admin'
+        && incoming().hasUnreadAdminReply == false
+        && incoming().notificationSent == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasValidParentUser(incoming().ownerId);
+      allow update: if isSignedIn()
+        && isValidId(ticketId)
+        && isValidSupportTicket(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().ownerEmail == existing().ownerEmail
+        && incoming().ownerName == existing().ownerName
+        && incoming().escalationId == existing().escalationId
+        && incoming().fingerprint == existing().fingerprint
+        && incoming().category == existing().category
+        && incoming().reason == existing().reason
+        && incoming().context == existing().context
+        && incoming().requiredIntervention == existing().requiredIntervention
+        && incoming().notificationSent == existing().notificationSent
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && existing().status != 'resolved'
+            && existing().status != 'dismissed'
+            && incoming().status in ['pending_admin', 'admin_replied', 'resolved']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'hasUnreadAdminReply', 'lastMessagePreview', 'updatedAt'])
+          )
+          || (
+            isVerifiedOwner(existing().ownerId)
+            && existing().status != 'resolved'
+            && existing().status != 'dismissed'
+            && (
+              (
+                incoming().status == existing().status
+                && incoming().diff(existing()).affectedKeys().hasOnly(['hasUnreadAdminReply', 'updatedAt'])
+              )
+              || (
+                incoming().status in ['pending_admin', 'dismissed']
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'hasUnreadAdminReply', 'lastMessagePreview', 'updatedAt'])
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(ticketId) && isVerifiedOwner(existing().ownerId);
+
+      // Append-only messages inside a support ticket (learners cannot spoof senderRole: 'admin')
+      match /messages/{messageId} {
+        allow get: if isValidId(ticketId) && isValidId(messageId) && (isAdmin() || (isSignedIn() && existing().ownerId == request.auth.uid));
+        allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+        allow create: if isSignedIn()
+          && request.auth.token.email_verified == true
+          && isValidId(ticketId)
+          && isValidId(messageId)
+          && isValidSupportMessage(incoming(), ticketId)
+          && incoming().senderUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/supportTickets/$(ticketId))
+          && incoming().ownerId == parentSupportTicket(ticketId).ownerId
+          && (
+            (isAdmin() && incoming().senderRole in ['admin', 'system'])
+            || (parentSupportTicket(ticketId).ownerId == request.auth.uid && incoming().senderRole in ['learner', 'system'])
+          );
+        allow update: if false;
+        allow delete: if isValidId(ticketId) && isValidId(messageId) && isVerifiedOwner(existing().ownerId);
+      }
+    }
+  }
+}

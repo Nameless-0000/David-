@@ -1,0 +1,6 @@
+{
+  "name": "CodePath Guide",
+  "description": "A beginner-friendly coding roadmap guide with a 6-question starting-point quiz, verified free resources, progress checklist, and an AI roadmap agent.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
